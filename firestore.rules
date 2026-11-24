@@ -1,0 +1,142 @@
+rules_version = '2';
+
+// Dashboard access model
+// - Active members collaborate on operational content.
+// - Admins and the Secretary share the same full administrator privileges.
+// Deploy this file in Firebase Console > Firestore Database > Rules, or with:
+// firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function email() { return request.auth.token.email; }
+    function memberRecord() {
+      return /databases/$(database)/documents/members/$(email());
+    }
+    function activeMember() {
+      return signedIn() && exists(memberRecord()) && get(memberRecord()).data.active == true;
+    }
+    function admin() {
+      return activeMember()
+        && get(memberRecord()).data.role in ['admin', 'secretary'];
+    }
+    function secretary() {
+      return activeMember() && get(memberRecord()).data.role == 'secretary';
+    }
+    function meetingEditor() {
+      return admin();
+    }
+    function treasurer() {
+      return activeMember()
+        && get(memberRecord()).data.leadershipRoles.hasAny(['treasurer']);
+    }
+    function owner(field) {
+      return resource.data[field] == email();
+    }
+
+    // The named founding account can create the first admin record; afterwards,
+    // only an admin can manage memberships.
+    match /members/{memberEmail} {
+      allow get: if activeMember() && (memberEmail == email() || admin());
+      allow list: if admin();
+      allow create: if admin() || (memberEmail == 'slambat@asu.edu' && memberEmail == email()
+        && request.resource.data.role == 'admin' && request.resource.data.active == true);
+      allow update, delete: if admin();
+      // The dashboard refreshes the signed-in member's display name on login.
+      allow update: if activeMember() && memberEmail == email()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+
+    }
+
+    // Shared, member-editable operational records.
+    match /vendors/{vendorId} { allow read, write: if activeMember(); }
+    match /vendorFavorites/{vendorId} { allow read, write: if activeMember(); }
+    match /events/{eventId} {
+      allow read: if activeMember();
+      allow create: if activeMember()
+        && request.resource.data.committeeId != 'marketing'
+        && request.resource.data.committeeId != 'merchandise';
+      allow update: if activeMember()
+        && resource.data.committeeId != 'marketing'
+        && request.resource.data.committeeId != 'marketing'
+        && request.resource.data.committeeId != 'merchandise';
+      allow delete: if activeMember() && resource.data.committeeId != 'marketing'
+        && resource.data.committeeId != 'merchandise';
+    }
+    match /eventPlans/{planId} { allow read, write: if activeMember(); }
+    match /eventFlyers/{flyerId} { allow read, write: if activeMember(); }
+    match /merchandiseDesigns/{designId} { allow read, write: if activeMember(); }
+
+    match /contacts/{contactId} {
+      allow read: if activeMember();
+      allow create: if activeMember() && request.resource.data.createdBy == email();
+      allow update, delete: if activeMember() && (admin() || owner('createdBy'));
+    }
+    match /posts/{postId} {
+      allow read: if activeMember();
+      allow create: if activeMember()
+        && request.resource.data.authorEmail == email()
+        && (request.resource.data.committeeId != 'treasurer' || treasurer());
+      allow update, delete: if activeMember() && (admin() || owner('authorEmail'))
+        && ((resource.data.committeeId != 'treasurer'
+          && (request.method == 'delete' || request.resource.data.committeeId != 'treasurer'))
+          || treasurer());
+    }
+    match /archive/{archiveId} {
+      allow read: if activeMember();
+      allow create: if activeMember() && request.resource.data.createdBy == email();
+      allow update, delete: if activeMember() && (admin() || owner('createdBy'));
+    }
+    match /boxes/{boxId} { allow read, write: if activeMember(); }
+    match /inventoryItems/{itemId} { allow read, write: if activeMember(); }
+
+    // Members may create one unverified check-in for themselves. Admins can
+    // also add a missed check-in and verify it directly.
+    match /attendance/{attendanceId} {
+      allow read: if activeMember() && (admin() || resource.data.email == email());
+      allow create: if admin() || (activeMember()
+        && request.resource.data.email == email()
+        && request.resource.data.verified == false);
+      allow update: if admin();
+      allow delete: if admin();
+    }
+
+    // Admins and the Secretary can draft, edit, and publish minutes.
+    // Other active members can only read minutes after they are published.
+    match /meetingNotes/{meetingId} {
+      allow read: if activeMember()
+        && (meetingEditor() || resource.data.published == true);
+      allow create, update, delete: if meetingEditor();
+    }
+
+    // Private planning checklist: accessible only to admins.
+    match /meetingAgendas/{meetingId} {
+      allow read, write: if admin();
+    }
+    // Selected agenda items shown on meeting cards; full agendas remain admin-only.
+    match /meetingPublishedAgendas/{meetingId} {
+      allow read: if activeMember();
+      allow write: if admin();
+    }
+
+    // Shared read access; administrative controls remain admins-only.
+    match /pointRules/{ruleId} { allow read: if activeMember(); allow write: if admin(); }
+    match /pointAwards/{awardId} {
+      allow read: if activeMember() && (admin() || resource.data.email == email());
+      allow create, update, delete: if admin();
+    }
+    match /pointClaims/{claimId} {
+      allow read: if activeMember() && (admin() || resource.data.email == email());
+      allow create: if activeMember()
+        && email() == 'slambat@asu.edu'
+        && request.resource.data.email == email()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.ruleId is string
+        && exists(/databases/$(database)/documents/pointRules/$(request.resource.data.ruleId))
+        && request.resource.data.points == get(/databases/$(database)/documents/pointRules/$(request.resource.data.ruleId)).data.points
+        && request.resource.data.title == get(/databases/$(database)/documents/pointRules/$(request.resource.data.ruleId)).data.name;
+      allow update, delete: if admin();
+    }
+    match /dashboardSettings/{settingId} { allow read: if activeMember(); allow write: if admin(); }
+    match /activityLog/{logId} { allow read, write: if admin(); }
+  }
+}
