@@ -2,7 +2,7 @@
    The shell and Firebase SDK are cached after the first online visit. Live
    Firebase requests are intentionally not intercepted: Firestore's IndexedDB
    persistence in index.html owns cached dashboard data and queued writes. */
-const CACHE_NAME = "hy-dashboard-shell-v23";
+const CACHE_NAME = "hy-dashboard-shell-v24";
 const SHELL_FILES = [
   "./", "./index.html", "./404.html", "./manifest.json",
   "./logo-mark.png", "./logo-full.png", "./logo-wordmark.png",

@@ -391,6 +391,7 @@
   }
   .delete-btn:hover{ background:var(--red-dim); color:var(--red); }
   .workspace-btn{ width:100%; margin-top:13px; padding:9px 12px; justify-content:center; background:var(--cream); color:var(--red); border:1px solid var(--line); }
+  .event-edit-btn{ margin-top:10px; color:var(--maroon-deep); }
   .past-events{ grid-column:1 / -1; margin-top:6px; border:1px solid var(--line); border-radius:12px; background:var(--cream); overflow:hidden; }
   .past-events summary{ padding:13px 15px; color:var(--maroon-deep); font-size:13px; font-weight:800; cursor:pointer; }
   .past-events .event-grid{ padding:0 14px 14px; }
@@ -3346,6 +3347,7 @@ function renderCommitteePanels(){
               ${item.location ? `<div class="body-text">📍 ${esc(item.location)}</div>` : ""}
               ${c.id === "marketing" ? `<div class="when">${item.time ? `🕒 ${esc(item.time)}` : "Time not set"}</div>` : ""}
               <div class="card-footer">${statusPill(item.status)}</div>
+              ${canAccessCommittee(item.committeeId) ? `<button type="button" class="btn workspace-btn event-edit-btn" data-edit-event="${item.id}">Edit event details</button>` : ""}
               ${c.id === "marketing" ? `<button type="button" class="btn workspace-btn marketing-flyer-btn" data-marketing-event="${item.id}">View Event Flyers</button>` : ""}
               ${c.id === "fundraising" ? `<button type="button" class="btn workspace-btn fundraising-btn" data-fundraising-event="${item.id}">Open Fundraising Plan</button>` : ""}
               ${(c.id === "events" || c.id === "milan") ? `<button type="button" class="btn workspace-btn" data-workspace-event="${item.id}">Open event workspace</button>` : ""}
@@ -3361,6 +3363,7 @@ function renderCommitteePanels(){
             <div class="when">${new Date(item.date+"T00:00:00").toLocaleDateString('default',{month:'long',day:'numeric',year:'numeric'})}</div>
             ${item.location ? `<div class="body-text">📍 ${esc(item.location)}</div>` : ""}
             <div class="card-footer"><span class="pill planning">Past event</span></div>
+            ${canAccessCommittee(item.committeeId) ? `<button type="button" class="btn workspace-btn event-edit-btn" data-edit-event="${item.id}">Edit event details</button>` : ""}
             ${c.id === "fundraising" ? `<button type="button" class="btn workspace-btn fundraising-btn" data-fundraising-event="${item.id}">Open Fundraising Plan</button>` : ""}
             ${(c.id === "events" || c.id === "milan") ? `<button type="button" class="btn workspace-btn" data-workspace-event="${item.id}">Open event workspace</button>` : ""}
           </div>`).join("")}</div></details>` : ""}
@@ -3393,6 +3396,9 @@ function renderCommitteePanels(){
   });
   panelsEl.querySelectorAll("[data-workspace-event]").forEach(btn=>{
     btn.addEventListener("click", ()=> openEventWorkspace(btn.dataset.workspaceEvent));
+  });
+  panelsEl.querySelectorAll("[data-edit-event]").forEach(btn=>{
+    btn.addEventListener("click", ()=>openEditEventModal(btn.dataset.editEvent));
   });
   panelsEl.querySelectorAll("[data-add-committee-event]").forEach(btn=>{
     btn.addEventListener("click", ()=> openModal(btn.dataset.addCommitteeEvent));
@@ -3539,6 +3545,7 @@ function renderEventWorkspace(){
   container.innerHTML = `
     <div class="planner-header">
       <div><div class="eyebrow">${event.committeeId === "milan" ? "Milan" : "Events"} Committee</div><h2>${esc(event.title)}</h2><p>${event.date ? new Date(event.date+"T00:00:00").toLocaleDateString('default',{month:'long',day:'numeric',year:'numeric'}) : "Event workspace"} · 🕒 ${esc(eventTimeLabel(event))}</p></div>
+      <button type="button" class="btn-small" data-edit-workspace-event="${esc(event.id)}">Edit event details</button>
       ${statusPill(event.status)}
     </div>
     <div class="planner-grid">
@@ -3563,6 +3570,7 @@ document.getElementById("event-planner").addEventListener("submit", async e=>{
   form.reset();
 });
 document.getElementById("event-planner").addEventListener("click", async e=>{
+  const editEvent=e.target.closest("[data-edit-workspace-event]"); if(editEvent){ openEditEventModal(editEvent.dataset.editWorkspaceEvent); return; }
   const remove = e.target.closest("[data-plan-remove]"); const removeVendor=e.target.closest("[data-plan-remove-vendor]"); const removeLocation=e.target.closest("[data-location-remove]"); const addRundown=e.target.closest("[data-add-rundown]"); const removeRundown=e.target.closest("[data-rundown-delete]"); const budgetAdd=e.target.closest("[data-budget-add]"); const budgetRemove=e.target.closest("[data-budget-remove]"); const categoryAdd=e.target.closest("[data-budget-category-add]"); const categoryRemove=e.target.closest("[data-budget-category-remove]"); const shareRundown=e.target.closest("[data-share-rundown]"); const plan=currentPlan(); if(!plan) return;
   if(remove){ const key=remove.dataset.planRemove; await saveCurrentPlan({ [key]:(plan[key] || []).filter(item=>item.id !== remove.dataset.planItem) }); }
   if(removeVendor){ const vendorId=removeVendor.dataset.planRemoveVendor; const legacyId=vendorId.startsWith("contact:") ? vendorId.slice(8) : vendorId; await saveCurrentPlan({ vendorIds:(plan.vendorIds || []).filter(id=>id !== vendorId && id !== legacyId) }); }
@@ -3661,7 +3669,7 @@ function renderFundraisingEvent(){
   if(!event){ target.innerHTML = `<div class="empty-state">This fundraiser is no longer available.</div>`; return; }
   const plan = eventPlans[event.id] || {};
   const vendors = contactsByCategory.vendor || [];
-  target.innerHTML = `<div class="planner-header"><div><div class="eyebrow">Fundraising & Outreach</div><h2>${esc(event.title)}</h2><p>Keep the partnership details in one shared place.</p></div>${statusPill(event.status)}</div><div class="fundraising-detail"><section class="planner-card full"><label>Fundraiser title</label><input data-fund-field="fundraiserTitle" value="${esc(plan.fundraiserTitle || event.title)}"></section><section class="planner-card"><label>Date</label><input type="date" data-fund-field="fundraiserDate" value="${esc(plan.fundraiserDate || event.date || "")}"></section><section class="planner-card"><label>Start and end time</label><div style="display:flex;gap:8px;"><input type="time" data-fund-field="startTime" value="${esc(plan.startTime || event.time || "")}"><input type="time" data-fund-field="endTime" value="${esc(plan.endTime || "")}"></div></section><section class="planner-card"><label>Contact or vendor</label><select data-fund-field="vendorId"><option value="">Select a saved vendor</option>${vendors.map(v=>`<option value="${v.id}" ${plan.vendorId===v.id?"selected":""}>${esc(v.name)}${v.org?` — ${esc(v.org)}`:""}</option>`).join("")}</select></section><section class="planner-card"><label>Fundraising partner</label><input data-fund-field="partner" placeholder="Person or organization" value="${esc(plan.partner || "")}"></section><section class="planner-card full"><label>Deal or discount</label><textarea data-fund-field="deal" placeholder="e.g. 20% of sales donated, or a member discount code">${esc(plan.deal || "")}</textarea></section></div>`;
+  target.innerHTML = `<div class="planner-header"><div><div class="eyebrow">Fundraising & Outreach</div><h2>${esc(event.title)}</h2><p>Keep the partnership details in one shared place.</p></div><button type="button" class="btn-small" data-edit-fundraising-event="${esc(event.id)}">Edit event details</button>${statusPill(event.status)}</div><div class="fundraising-detail"><section class="planner-card full"><label>Fundraiser title</label><input data-fund-field="fundraiserTitle" value="${esc(plan.fundraiserTitle || event.title)}"></section><section class="planner-card"><label>Date</label><input type="date" data-fund-field="fundraiserDate" value="${esc(plan.fundraiserDate || event.date || "")}"></section><section class="planner-card"><label>Start and end time</label><div style="display:flex;gap:8px;"><input type="time" data-fund-field="startTime" value="${esc(plan.startTime || event.time || "")}"><input type="time" data-fund-field="endTime" value="${esc(plan.endTime || "")}"></div></section><section class="planner-card"><label>Contact or vendor</label><select data-fund-field="vendorId"><option value="">Select a saved vendor</option>${vendors.map(v=>`<option value="${v.id}" ${plan.vendorId===v.id?"selected":""}>${esc(v.name)}${v.org?` — ${esc(v.org)}`:""}</option>`).join("")}</select></section><section class="planner-card"><label>Fundraising partner</label><input data-fund-field="partner" placeholder="Person or organization" value="${esc(plan.partner || "")}"></section><section class="planner-card full"><label>Deal or discount</label><textarea data-fund-field="deal" placeholder="e.g. 20% of sales donated, or a member discount code">${esc(plan.deal || "")}</textarea></section></div>`;
 }
 
 async function saveFundraisingField(field, value){
@@ -3671,7 +3679,13 @@ async function saveFundraisingField(field, value){
 }
 
 document.getElementById("fundraising-event-detail").addEventListener("change", e=>{
+  const edit=e.target.closest("[data-edit-fundraising-event]");
+  if(edit){ openEditEventModal(edit.dataset.editFundraisingEvent); return; }
   if(e.target.matches("[data-fund-field]")) saveFundraisingField(e.target.dataset.fundField, e.target.value).catch(err=>toast("Couldn't save fundraiser details: " + err.message));
+});
+document.getElementById("fundraising-event-detail").addEventListener("click", e=>{
+  const edit=e.target.closest("[data-edit-fundraising-event]");
+  if(edit) openEditEventModal(edit.dataset.editFundraisingEvent);
 });
 document.getElementById("fundraising-event-detail").addEventListener("blur", e=>{
   if(e.target.matches("[data-fund-field]")) saveFundraisingField(e.target.dataset.fundField, e.target.value).catch(err=>toast("Couldn't save fundraiser details: " + err.message));
@@ -3765,6 +3779,7 @@ function showPopover(events, anchorEl){
       <div class="when">${esc(e.committee)} &middot; ${new Date(e.date+"T00:00:00").toLocaleDateString('default',{month:'long',day:'numeric',year:'numeric'})}</div>
       ${e.location ? `<div class="body-text">📍 ${esc(e.location)}</div>` : ""}
       ${statusPill(e.status)}
+      ${canAccessCommittee(e.committeeId) ? `<button class="calendar-remove" type="button" data-calendar-edit="${esc(e.id)}">Edit details</button>` : ""}
       ${canAccessCommittee(e.committeeId) ? `<button class="calendar-remove" type="button" data-calendar-delete="${esc(e.id)}">Remove from calendar</button>` : ""}
     </div>
   `).join(`<hr style="border:none;border-top:1px solid var(--line);margin:12px 0;">`);
@@ -3782,6 +3797,12 @@ function showPopover(events, anchorEl){
       }catch(err){
         toast("Couldn't remove this calendar item: " + err.message);
       }
+    });
+  });
+  popoverBody.querySelectorAll("[data-calendar-edit]").forEach(button=>{
+    button.addEventListener("click", ()=>{
+      closePopover();
+      openEditEventModal(button.dataset.calendarEdit);
     });
   });
 
@@ -4413,10 +4434,19 @@ const committeeField = document.getElementById("f-committee-field");
 const activityTypeField = document.getElementById("f-activity-type-field");
 const modalTitle = document.getElementById("event-modal-title");
 let modalIsGeneral = false;
+let editingEventId = null;
+const recurringField = recurringCheckbox.closest(".field");
+const eventSubmitButton = form.querySelector('button[type="submit"]');
 
 function openModal(preselectCommittee, preselectActivityType="event", isGeneral=false){
   form.reset();
+  editingEventId = null;
   modalIsGeneral = isGeneral;
+  recurringField.style.display = "";
+  recurringCheckbox.disabled = false;
+  committeeSelect.disabled = false;
+  document.getElementById("f-activity-type").disabled = false;
+  eventSubmitButton.textContent = "Save Event";
   if(isGeneral){
     committeeField.style.display = "none";
     activityTypeField.style.display = "none";
@@ -4440,7 +4470,41 @@ function openModal(preselectCommittee, preselectActivityType="event", isGeneral=
   recurringDateList.innerHTML = "";
   overlay.classList.add("active");
 }
-function closeModal(){ overlay.classList.remove("active"); }
+function openEditEventModal(eventId){
+  const event=findEventById(eventId);
+  if(!event){ toast("This event is no longer available."); return; }
+  if(!canAccessCommittee(event.committeeId)){ toast("You don't have permission to edit this event."); return; }
+  form.reset();
+  editingEventId=event.id;
+  modalIsGeneral=event.committeeId===GENERAL_COMMITTEE.id;
+  modalTitle.textContent=`Edit ${activityTypeLabel(event.activityType)} details`;
+  eventSubmitButton.textContent="Save changes";
+  const visible=accessibleCommittees().filter(c=>!['marketing','merchandise'].includes(c.id));
+  committeeSelect.innerHTML=visible.map(c=>`<option value="${c.id}">${c.name}</option>`).join("");
+  if(!modalIsGeneral && visible.some(c=>c.id===event.committeeId)) committeeSelect.value=event.committeeId;
+  committeeField.style.display=modalIsGeneral?"none":"";
+  committeeSelect.required=!modalIsGeneral;
+  committeeSelect.disabled=true;
+  activityTypeField.style.display=modalIsGeneral?"none":"";
+  document.getElementById("f-activity-type").value=event.activityType||"event";
+  document.getElementById("f-activity-type").disabled=true;
+  document.getElementById("f-title").value=event.title||"";
+  document.getElementById("f-date").value=event.date||"";
+  document.getElementById("f-start-time").value=event.startTime||event.time||"";
+  document.getElementById("f-end-time").value=event.endTime||"";
+  document.getElementById("f-location").value=event.location||"";
+  document.getElementById("f-status").value=event.status||"planning";
+  populateSemesterSelect(semesterSelect,event.semester||dateToSemester(event.date));
+  recurringCheckbox.checked=false;
+  recurringCheckbox.disabled=true;
+  recurringField.style.display="none";
+  singleDateField.style.display="";
+  recurringDatesField.style.display="none";
+  document.getElementById("f-date").required=true;
+  recurringDateList.innerHTML="";
+  overlay.classList.add("active");
+}
+function closeModal(){ editingEventId=null; overlay.classList.remove("active"); }
 
 document.getElementById("add-event-committees").addEventListener("click", ()=>{
   if(accessibleCommittees().filter(c=>!["marketing","merchandise"].includes(c.id)).length === 0){ toast("You need Events, Milan, or Fundraising committee access to schedule an event."); return; }
@@ -4541,7 +4605,7 @@ googleCalendarForm.addEventListener("submit", async e=>{
 form.addEventListener("submit", async (e)=>{
   e.preventDefault();
   if(!modalIsGeneral && ["marketing","merchandise"].includes(committeeSelect.value)){ toast("Marketing and Merchandise do not schedule events."); return; }
-  const isRecurring = recurringCheckbox.checked;
+  const isRecurring = recurringCheckbox.checked && !editingEventId;
   const baseFields = {
     committeeId: modalIsGeneral ? GENERAL_COMMITTEE.id : committeeSelect.value,
     title: document.getElementById("f-title").value.trim(),
@@ -4558,6 +4622,28 @@ form.addEventListener("submit", async (e)=>{
   const committeeLabel = modalIsGeneral ? GENERAL_COMMITTEE.name : (committeeById(baseFields.committeeId)?.name || baseFields.committeeId);
 
   try{
+    if(editingEventId){
+      const date=document.getElementById("f-date").value;
+      if(!date){ toast("Choose a date for this event."); return; }
+      const existing=findEventById(editingEventId);
+      const editedFields={
+        title:baseFields.title,
+        date,
+        startTime:baseFields.startTime,
+        endTime:baseFields.endTime,
+        time:baseFields.startTime,
+        location:baseFields.location,
+        status:baseFields.status,
+        semester:chosenSemester||dateToSemester(date),
+        updatedBy:currentUser?.email||null,
+        updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+      };
+      await db.collection("events").doc(editingEventId).update(editedFields);
+      logActivity("event", `Updated "${existing?.title || baseFields.title}" details`);
+      toast("Event details saved.","success");
+      closeModal();
+      return;
+    }
     if(isRecurring){
       const dates = Array.from(recurringDateList.querySelectorAll("input[type=date]"))
         .map(i=>i.value).filter(Boolean);
