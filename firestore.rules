@@ -136,6 +136,7 @@ service cloud.firestore {
         && request.resource.data.title == get(/databases/$(database)/documents/pointRules/$(request.resource.data.ruleId)).data.name;
       allow update, delete: if admin();
     }
+    match /calendarDeadlines/{id} { function canEdit(tab) { return admin() || (activeMember() && ((tab == 'treasurer' && treasurer()) || get(memberRecord()).data.get('committees', []).hasAny([tab]))); } allow read: if activeMember(); allow create: if canEdit(request.resource.data.tab); allow update: if canEdit(resource.data.tab) && request.resource.data.tab == resource.data.tab; allow delete: if canEdit(resource.data.tab); }
     match /dashboardSettings/{settingId} { allow read: if activeMember(); allow write: if admin(); }
     match /activityLog/{logId} { allow read, write: if admin(); }
   }
